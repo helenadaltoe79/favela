@@ -64,6 +64,10 @@ button.mini{font-size:13px;padding:5px 10px;margin-left:8px}
 #touch{position:absolute;inset:0;pointer-events:none}#touch .tb{pointer-events:auto}
 #stick{position:absolute;width:100px;height:100px;border-radius:50%;border:1px solid var(--ink);opacity:.5;margin:-50px 0 0 -50px;pointer-events:none}
 #stick i{position:absolute;width:40px;height:40px;border-radius:50%;background:var(--ink);left:30px;top:30px}
+#vols{display:grid;gap:6px;width:min(440px,100%);margin:6px auto}
+#vols label{display:grid;grid-template-columns:1fr minmax(120px,1.2fr) 4.5ch;gap:10px;align-items:center;text-align:left;font-size:13px}
+#vols input{width:100%;height:28px;touch-action:none}
+#vols output{font-variant-numeric:tabular-nums;text-align:right}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Special+Elite&display=swap">
 
@@ -146,6 +150,12 @@ button.mini{font-size:13px;padding:5px 10px;margin-left:8px}
   <div class="pg" id="pgCfg" hidden>
     <h2>Config</h2>
     <div class="row" id="gfx"><small style="align-self:center">Gráficos:</small><button data-g="leve">Leve</button><button data-g="normal">Normal</button><button data-g="bonito">Bonito</button></div>
+    <div id="vols">
+      <label>Baile funk <input type="range" id="vol-baile" min="0" max="150" step="5"><output></output></label>
+      <label>Música dos bares e ambiente <input type="range" id="vol-amb" min="0" max="150" step="5"><output></output></label>
+      <label>Carro de som <input type="range" id="vol-carro" min="0" max="150" step="5"><output></output></label>
+      <label>Tiros e efeitos <input type="range" id="vol-tiro" min="0" max="150" step="5"><output></output></label>
+    </div>
     <div class="row"><button id="editMenu">Ajustar botões da tela</button></div>
     <div class="row"><button id="songPick">Músicas do baile (do seu aparelho)</button><button id="songClear" hidden>Remover</button></div>
     <input id="songFile" type="file" accept="audio/*" multiple hidden>
@@ -624,8 +634,8 @@ function beatName(){const s=songNow();$('beatBtn').textContent=`${s?'Música: '+
 function stopSong(){if(!songSrc)return;songFrom=(songFrom+ac.currentTime-songAt)%songSrc.buffer.duration;try{songSrc.stop()}catch(e){}songSrc=null}
 function nextBeat(){stopSong();songFrom=0;beatI=(beatI+1)%(BEATS.length+songs.length);beatN=0;beatNext=0;beatQ=[];beatName()}
 /* caixa de som: abafa e abaixa conforme a distância */
-function speaker(){const f=ac.createBiquadFilter(),g=ac.createGain();f.type='lowpass';f.frequency.value=800;g.gain.value=0;f.connect(g).connect(ac.destination);return {in:f,f,g}}
-let spk=null;const speakerOf=()=>spk||(spk=speaker());
+function speaker(out){const f=ac.createBiquadFilter(),g=ac.createGain();f.type='lowpass';f.frequency.value=800;g.gain.value=0;f.connect(g).connect(out);return {in:f,f,g}}
+let spk=null;const speakerOf=()=>spk||(spk=speaker(bus.baile));
 function playSong(s){
   if(songSrc||!ac||s.bad)return;
   if(!s.buf){if(s.busy)return;s.busy=true;const fail=()=>{s.bad=true;s.busy=false;msg('Não consegui tocar esse arquivo',2)};
@@ -657,10 +667,10 @@ function loadCar(){
 }
 function carMusic(){
   const c=cars.find(c=>c.som);if(!ac||!c)return;loadCar();
-  const v=c.on&&!player.zone?clamp(1-Math.hypot(player.x-c.x,player.z-c.z)/55,0,1):0;
-  if(!v||!carBuf){stopCar();return}
-  if(!carOut)carOut=speaker();
-  carOut.g.gain.setTargetAtTime(v*v,ac.currentTime,.1);carOut.f.frequency.setTargetAtTime(500+17000*v*v,ac.currentTime,.1);
+  const v=c.on&&!player.zone?clamp(1-Math.hypot(player.x-c.x,player.z-c.z)/70,0,1):0;
+  if(!c.on||player.zone||!carBuf){stopCar();return}
+  if(!carOut)carOut=speaker(bus.carro);
+  carOut.g.gain.setTargetAtTime(.3+.9*v*v,ac.currentTime,.15);carOut.f.frequency.setTargetAtTime(1400+16000*v*v,ac.currentTime,.1);
   if(!carSrc){carSrc=ac.createBufferSource();carSrc.buffer=carBuf;carSrc.loop=true;carSrc.connect(carOut.in);carAt=ac.currentTime;carSrc.start(0,carFrom)}
 }
 function updateBaile(dt,t){
@@ -819,16 +829,18 @@ function shirt(k){
 }
 
 /* ---------- som ---------- */
-let ac,noiseBuf;
+let ac,noiseBuf,bus={};
+const vol={};for(const k of ['baile','amb','carro','tiro']){const v=parseFloat(store.get('vol-'+k));vol[k]=v>=0&&v<=1.5?v:1}
 function initAudio(){
   if(ac){ac.resume();return}
   try{ac=new (window.AudioContext||window.webkitAudioContext)();
+    for(const k in vol){bus[k]=ac.createGain();bus[k].gain.value=vol[k];bus[k].connect(ac.destination)}
     noiseBuf=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-    {const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain(),o=ac.createOscillator(),d2=ac.createGain();s.buffer=noiseBuf;s.loop=true;f.type='lowpass';f.frequency.value=450;g.gain.value=.035;o.frequency.value=.13;d2.gain.value=.025;o.connect(d2).connect(g.gain);s.connect(f).connect(g).connect(ac.destination);s.start();o.start()}
+    {const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain(),o=ac.createOscillator(),d2=ac.createGain();s.buffer=noiseBuf;s.loop=true;f.type='lowpass';f.frequency.value=450;g.gain.value=.035;o.frequency.value=.13;d2.gain.value=.025;o.connect(d2).connect(g.gain);s.connect(f).connect(g).connect(bus.amb);s.start();o.start()}
   }catch(e){ac=null}
 }
-function burst(vol,dur,freq){if(!ac||vol<.005)return;const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noiseBuf;f.type='lowpass';f.frequency.value=freq;g.gain.setValueAtTime(vol,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+dur);s.connect(f).connect(g).connect(ac.destination);s.start(0,Math.random()*.4,dur)}
-function thump(vol,f,dur){if(!ac||vol<.01)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type='triangle';o.frequency.setValueAtTime(f*1.8,t);o.frequency.exponentialRampToValueAtTime(f*.5,t+dur);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+dur)}
+function burst(vol,dur,freq,out){if(!ac||vol<.005)return;const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noiseBuf;f.type='lowpass';f.frequency.value=freq;g.gain.setValueAtTime(vol,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+dur);s.connect(f).connect(g).connect(out||bus.tiro);s.start(0,Math.random()*.4,dur)}
+function thump(vol,f,dur,out){if(!ac||vol<.01)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type='triangle';o.frequency.setValueAtTime(f*1.8,t);o.frequency.exponentialRampToValueAtTime(f*.5,t+dur);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g).connect(out||bus.tiro);o.start(t);o.stop(t+dur)}
 function shotSound(w,k,v){burst(w.snd[0]*v,w.snd[1],w.snd[2]);thump(w.snd[0]*v*.7,w.tone,w.snd[1]*.9);
   if(k=='nova')setTimeout(()=>{burst(.12*v,.06,2600);setTimeout(()=>burst(.15*v,.07,1700),130)},330);
   if(k=='awp'||k=='scout')setTimeout(()=>{burst(.1*v,.05,5000);setTimeout(()=>burst(.1*v,.05,3500),180)},450)}
@@ -837,9 +849,9 @@ let sambaT=0,sambaN=0;
 function samba(dt){if(!ac)return;sambaT-=dt;if(sambaT>0)return;sambaT=.15;sambaN=(sambaN+1)%16;
   let d=1e9;for(const [i,j] of BARS){const p=center(i,j);d=Math.min(d,Math.hypot(p.x-cam.position.x,p.z-cam.position.z))}
   const v=Math.max(0,1-d/28);if(!v)return;
-  if(sambaN%8==0)thump(.1*v,60,.22);if(sambaN%8==4)thump(.2*v,55,.3);
-  if([0,3,6,10,12,15].includes(sambaN))burst(.06*v,.04,6000);if(sambaN%2)burst(.02*v,.03,9000)}
-function beep(f,dur,v=.1){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.type='square';o.frequency.value=f;g.gain.value=v;o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+dur)}
+  if(sambaN%8==0)thump(.1*v,60,.22,bus.amb);if(sambaN%8==4)thump(.2*v,55,.3,bus.amb);
+  if([0,3,6,10,12,15].includes(sambaN))burst(.06*v,.04,6000,bus.amb);if(sambaN%2)burst(.02*v,.03,9000,bus.amb)}
+function beep(f,dur,v=.1){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.type='square';o.frequency.value=f;g.gain.value=v;o.connect(g).connect(bus.tiro);o.start();o.stop(ac.currentTime+dur)}
 const at=(p,v)=>v/(1+Math.hypot(p.x-cam.position.x,p.z-cam.position.z)*.12);
 
 /* ---------- armas ---------- */
@@ -1645,6 +1657,9 @@ DERBY.forEach((d,i)=>d.forEach((k,j)=>{const b=document.createElement('button');
   b.onclick=()=>{pickClub=[i,j];for(const x of $('clubs').children)x.setAttribute('aria-pressed',x===b);for(const v of document.querySelectorAll('.versus'))v.textContent=`${k.n} contra ${d[1-j].n}`};$('clubs').append(b)}));
 /* ---------- nick, gráficos e posição dos botões ---------- */
 $('nick').value=nick;$('nick').oninput=e=>{nick=clean(e.target.value);store.set('nick',nick)};
+for(const k in vol){const el=$('vol-'+k),out=el.nextElementSibling;el.value=Math.round(vol[k]*100);out.textContent=el.value+'%';
+  el.oninput=()=>{vol[k]=el.value/100;out.textContent=el.value+'%';store.set('vol-'+k,vol[k]);if(bus[k])bus[k].gain.value=vol[k]};
+  el.onchange=()=>{initAudio();if(k=='tiro')shotSound(W.pistol,'pistol',1);else if(ac){thump(.25,70,.3,bus[k]);burst(.08,.08,6000,bus[k])}}}
 function showGfx(){for(const b of $('gfx').querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.g==gfx)}
 $('gfx').onclick=e=>{const g=e.target.dataset.g;if(!g)return;gfx=g;store.set('gfx',g);qual=1;showGfx();
   renderer.shadowMap.enabled=gfx=='bonito'&&!mobile;scene.traverse(o=>{if(o.material)[].concat(o.material).forEach(m=>m.needsUpdate=true)});
@@ -1809,7 +1824,7 @@ function frame(now){
   cull();renderer.render(scene,cam);requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__t={get carOn(){return !!carSrc},get carLen(){return carBuf&&carBuf.duration},HOUSES,get cars(){return cars},bfs,get grid(){return grid},get rockets(){return rockets},fire,get inv(){return inv},get songs(){return songs},get songOn(){return !!songSrc},BEATS,beatStep,beatBus,get beatI(){return beatI},get bailBar(){return bailBar},BARS,get plants(){return plants},placeBomb,setUse:v=>input.use=v,editLayout,get gfx(){return gfx},get info(){return renderer.info.render},LG,enterBaile,get picks(){return picks},throwNade,get dog(){return dog},get covers(){return covers},get secrets(){return secrets},setRound:n=>{round=n;spawnDog()},cam,get net(){return net},get me(){return player},aim:(a,p)=>{yaw=a;pitch=p},start,get s(){return {phase,score,round,money,actors,plants,paused}},step:(n)=>{for(let i=0;i<n;i++){if(paused)break;update(.05)}hud()},look:(y)=>{yaw=y}};
+window.__t={get bus(){return bus},get carOn(){return !!carSrc},get carLen(){return carBuf&&carBuf.duration},HOUSES,get cars(){return cars},bfs,get grid(){return grid},get rockets(){return rockets},fire,get inv(){return inv},get songs(){return songs},get songOn(){return !!songSrc},BEATS,beatStep,beatBus,get beatI(){return beatI},get bailBar(){return bailBar},BARS,get plants(){return plants},placeBomb,setUse:v=>input.use=v,editLayout,get gfx(){return gfx},get info(){return renderer.info.render},LG,enterBaile,get picks(){return picks},throwNade,get dog(){return dog},get covers(){return covers},get secrets(){return secrets},setRound:n=>{round=n;spawnDog()},cam,get net(){return net},get me(){return player},aim:(a,p)=>{yaw=a;pitch=p},start,get s(){return {phase,score,round,money,actors,plants,paused}},step:(n)=>{for(let i=0;i<n;i++){if(paused)break;update(.05)}hud()},look:(y)=>{yaw=y}};
 })();
 </script>
 
